@@ -2,10 +2,10 @@
 
 Thesis: in a 6h bonding-curve window only a few percent of coins graduate
 (real reserve reaches ~85 SOL, then the harness closes the position at
-completion prices). Chasing fresh launches pays the full round-trip fee on
-every rug; riding a curve that is already deep into its reserve climb with
-sustained net inflow, and letting completion/flatten close it, spends fees
-only on curves with demonstrated demand.
+completion prices). Chasing fresh launches with fast exits pays the full
+round-trip fee on every rug; buying young curves once, small, and holding
+to completion/flatten spends one buy fee per coin and lets the rare
+completers pay for the many small losses.
 
 Fail-closed paper gate (before any order):
 - duplicate ticks (same mint/slot/user/amount) are counted once;
@@ -35,15 +35,15 @@ MIN_ROUNDTRIP = 10_000_000  # 0.01 SOL, the guardrail floor per counted round tr
 BUY_SLIPPAGE_BPS = 2000
 CURVE_FEE_BPS = 125  # 95 protocol + 30 creator fallback
 
-RIDE_MIN_RQ = 70.0   # real SOL reserve: only ride curves already near graduation
-RIDE_MAX_RQ = 84.0   # completion happens near 85 SOL; stop adding just before it
+RIDE_MIN_RQ = 2.0    # real SOL reserve: enter young curves early, hold to flatten
+RIDE_MAX_RQ = 70.0   # stop adding well before graduation; completion close is free upside
 FLOW_WINDOW = 500    # slots for recent net-flow check
 MAX_MAIN_RIDERS = 3  # of 5 open-position slots; the rest stays free for probes
-MAX_EXPOSURE_SOL = 2.0
-ADD_TARGET_SOL = 0.6
-STOP_LOSS = 0.5      # exit when estimated value falls below 50% of cost
-TP_MULT = 2.2        # bank half at +120%
-MAX_HOLD_SLOTS = 30000
+MAX_EXPOSURE_SOL = 6.0
+ADD_TARGET_SOL = 0.3
+STOP_LOSS = 0.0      # hold to completion/flatten; no discretionary stop (fees dominate fast scalps)
+TP_MULT = 1e9        # no take-profit skim; let completers run
+MAX_HOLD_SLOTS = 10**18
 
 TAPES = {}
 HELD = {}
@@ -201,7 +201,7 @@ def on_batch(state, batch):
         if value > h["peak"]:
             h["peak"] = value
         t = TAPES.get(mint)
-        fade = t is not None and _recent_net(t, now) < -2.0 and value < cost
+        fade = False  # hold-to-flatten: discretionary exits paid more in fees than they saved
         timed_out = now - h["opened"] > MAX_HOLD_SLOTS and value < cost
         stop = value < cost * STOP_LOSS
         if not (stop or fade or timed_out):
@@ -234,13 +234,13 @@ def on_batch(state, batch):
                 continue
             if _recent_net(t, now) <= 0:
                 continue
-            want = 0.15
+            want = 0.3
         else:
             if len(HELD) >= MAX_MAIN_RIDERS or slots_left <= 0 or t["entries"] >= 1:
                 continue
-            if len(t["buyers"]) < 2 or len(t["ticks"]) < 3:
+            if len(t["buyers"]) < 2 or len(t["ticks"]) < 8:
                 continue
-            if _recent_net(t, now) < 1.0:
+            if _recent_net(t, now) <= 0:
                 continue
             if t["max_price"] > 0 and curve.virtual_token_reserves > 0:
                 price_now = curve.virtual_quote_reserves / curve.virtual_token_reserves

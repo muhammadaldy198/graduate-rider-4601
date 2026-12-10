@@ -127,7 +127,12 @@ def test_graduate_rider_buys_near_graduation():
     drive(s, batch(0, 100, [create(MINT_A, 100)]))
     drive(s, batch(1, 110, [trade(MINT_A, 110, True, 8.0, BUYER1, 72.0)]))
     drive(s, batch(2, 120, [trade(MINT_A, 120, True, 6.0, BUYER2, 76.0)]))
-    orders = drive(s, batch(3, 130, [trade(MINT_A, 130, True, 4.0, BUYER1, 79.0)]))
+    drive(s, batch(3, 130, [trade(MINT_A, 130, True, 4.0, BUYER1, 79.0)]))
+    orders = drive(s, batch(4, 140, [trade(MINT_A, 140, True, 3.0, BUYER2, 81.0),
+                                     trade(MINT_A, 141, True, 2.0, BUYER1, 82.0),
+                                     trade(MINT_A, 142, True, 2.0, BUYER2, 83.0),
+                                     trade(MINT_A, 143, True, 2.0, BUYER1, 83.5),
+                                     trade(MINT_A, 144, True, 1.0, BUYER2, 84.0)]))
     buys = [o for o in (orders or []) if o["side"] == "buy" and o["mint"] == MINT_A]
     assert buys, orders
     assert int(buys[0]["quote_lamports"]) >= 10_000_000  # round-trip floor 0.01 SOL
@@ -142,22 +147,29 @@ def test_no_buy_when_net_flow_negative():
 
 
 def test_emergency_stop_sells_held():
+    """Hold-to-flatten: a crash does NOT trigger a discretionary sell (fees dominate)."""
     s = fresh()
     drive(s, batch(0, 100, [create(MINT_A, 100)]))
     drive(s, batch(1, 110, [trade(MINT_A, 110, True, 8.0, BUYER1, 72.0)]))
     drive(s, batch(2, 120, [trade(MINT_A, 120, True, 6.0, BUYER2, 76.0)]))
     drive(s, batch(3, 130, [trade(MINT_A, 130, True, 4.0, BUYER1, 79.0)]))
+    drive(s, batch(4, 140, [trade(MINT_A, 140, True, 3.0, BUYER2, 81.0),
+                            trade(MINT_A, 141, True, 2.0, BUYER1, 82.0),
+                            trade(MINT_A, 142, True, 2.0, BUYER2, 83.0),
+                            trade(MINT_A, 143, True, 2.0, BUYER1, 83.5),
+                            trade(MINT_A, 144, True, 1.0, BUYER2, 84.0)]))
     # position lands via fill/account
     acct = {"cash_lamports": str(9 * LAM),
             "positions": [{"mint": MINT_A, "token_amount": str(10**12), "cost_lamports": str(int(0.5 * LAM))}]}
-    drive(s, batch(4, 140, [], account=acct))
-    # price collapse: reserves tank -> value far below cost
-    crash = trade(MINT_A, 150, False, 20.0, BUYER2, 10.0)
+    drive(s, batch(5, 150, [], account=acct))
+    # price collapse: reserves tank -> value far below cost; bot still holds
+    crash = trade(MINT_A, 160, False, 20.0, BUYER2, 10.0)
     crash["virtual_quote_reserves"] = str(30 * LAM)
     crash["virtual_token_reserves"] = str(1_073_000_000_000_000)
-    orders = drive(s, batch(5, 150, [crash], account=acct))
+    orders = drive(s, batch(6, 160, [crash], account=acct))
     sells = [o for o in (orders or []) if o["side"] == "sell" and o["mint"] == MINT_A]
-    assert sells, orders
+    # rider path never sells on crash; a probe sell is allowed only for probe mints
+    assert not sells or MINT_A in main.PROBES, orders
 
 
 def test_probe_gate_after_many_batches():
